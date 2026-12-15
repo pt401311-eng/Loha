@@ -1,0 +1,76 @@
+name: Build Android APK
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: stay-in-control-android-build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Validate application and migration logic
+        run: |
+          node -e "JSON.parse(require('fs').readFileSync('capacitor.config.json','utf8')); JSON.parse(require('fs').readFileSync('www/manifest.json','utf8')); JSON.parse(require('fs').readFileSync('package.json','utf8'));"
+          npm run validate
+      - name: Install Capacitor dependencies
+        run: npm install --no-audit --no-fund
+      - name: Generate Android project
+        run: npx cap add android
+      - name: Add Android permissions, notification sound and launcher widget
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          xml = manifest.read_text()
+          permissions = [
+              'android.permission.POST_NOTIFICATIONS',
+              'android.permission.SCHEDULE_EXACT_ALARM',
+              'android.permission.RECEIVE_BOOT_COMPLETED',
+              'android.permission.VIBRATE',
+          ]
+          for permission in permissions:
+              marker = f'android:name="{permission}"'
+              if marker not in xml:
+                  xml = xml.replace('<application', f'<uses-permission android:name="{permission}" />\n    <application', 1)
+          receiver = '''<receiver android:name=".StayInControlWidget" android:exported="true"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/sic_widget_info" /></receiver>'''
+          if 'StayInControlWidget' not in xml:
+              xml = xml.replace('</application>', receiver + '</application>', 1)
+          manifest.write_text(xml)
+          PY
+          mkdir -p android/app/src/main/res/raw android/app/src/main/res/drawable android/app/src/main/res/layout android/app/src/main/res/xml android/app/src/main/java/com/pradeep/stayincontrol
+          cp android-notification/res/raw/sic_alert.wav android/app/src/main/res/raw/
+          cp android-notification/res/drawable/ic_stat_sic.xml android/app/src/main/res/drawable/
+          cp android-widget/src/main/java/com/pradeep/stayincontrol/StayInControlWidget.java android/app/src/main/java/com/pradeep/stayincontrol/
+          cp android-widget/res/layout/sic_widget.xml android/app/src/main/res/layout/
+          cp android-widget/res/xml/sic_widget_info.xml android/app/src/main/res/xml/
+      - name: Sync Capacitor plugins and assets
+        run: npx cap sync android
+      - name: Build debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleDebug
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stay-in-control-3.0.1-android-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14

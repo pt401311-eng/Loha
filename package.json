@@ -1,0 +1,16 @@
+{
+  "name": "stay-in-control",
+  "version": "3.0.1",
+  "private": true,
+  "dependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/cli": "^6.1.2",
+    "@capacitor/core": "^6.1.2",
+    "@capacitor/local-notifications": "^6.1.0",
+    "@capacitor/filesystem": "^6.0.0"
+  },
+  "description": "Offline-first personal command centre for daily planning, habits, goals and progress.",
+  "scripts": {
+    "validate": "node scripts/validate.mjs"
+  }
+}
